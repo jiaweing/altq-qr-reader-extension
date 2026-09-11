@@ -65,7 +65,7 @@ Install the extension directly from your browser's store:
 1. Navigate to any webpage containing a QR code
 2. Press `Alt+Q` or activate the extension from the toolbar
 3. Click and drag to select the area containing the QR code
-4. The QR code content will be automatically decoded and copied to your clipboard
+4. The QR code content will be automatically decoded. Click the copy button to copy it.
 5. A notification will appear showing the success/failure of the operation
 
 ### Additional Controls

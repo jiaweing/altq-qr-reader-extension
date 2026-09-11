@@ -1,11 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Alt+Q: Offline & Local QR Code Reader",
-  "version": "1.0.16",
+  "version": "1.0.17",
   "icons": {
     "128": "icon.png"
   },
-  "action": {},
+  "action": {
+    "default_icon": "icon.png",
+    "default_title": "Alt+Q: Offline & Local QR Code Reader"
+  },
   "description": "Read QR codes directly from web pages without requiring an internet connection.",
   "commands": {
     "activate-qr-select": {

@@ -7,6 +7,17 @@ browser.commands.onCommand.addListener((command) => {
   }
 });
 
+// Handle toolbar icon click (map to same action as Alt+Q)
+if (browser.browserAction && browser.browserAction.onClicked) {
+  browser.browserAction.onClicked.addListener((tab) => {
+    try {
+      browser.tabs.sendMessage(tab.id, { command: "activate-qr-select" });
+    } catch (err) {
+      console.error('Error sending activate-qr-select from browserAction click:', err);
+    }
+  });
+}
+
 // Handle clipboard operations and screenshots
 browser.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === "copyToClipboard") {
