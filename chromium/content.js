@@ -60,7 +60,45 @@ function showToast(message, type, options = {}) {
     textContent.style.textAlign = "center";
     textContent.style.width = "100%";
     textContent.textContent = code ? `${code}` : message;
+
+    // Make the text selectable and interactive (overrides root pointer-events:none)
+    textContent.style.userSelect = "text";
+    textContent.style.pointerEvents = "auto";
+    textContent.style.whiteSpace = "pre-wrap";
+
     container.appendChild(textContent);
+
+    // If we have a decoded code, add a copy button
+    if (code) {
+      const copyBtn = document.createElement("button");
+      copyBtn.className = "qr-copy-btn";
+      copyBtn.type = "button";
+      copyBtn.textContent = "Copy";
+      copyBtn.addEventListener("click", () => {
+        try {
+          chrome.runtime
+            .sendMessage({ action: "copyToClipboard", text: code })
+            .then((res) => {
+              if (res && res.success) {
+                copyBtn.textContent = "Copied!";
+                setTimeout(() => (copyBtn.textContent = "Copy"), 1500);
+              } else {
+                copyBtn.textContent = "Failed";
+                setTimeout(() => (copyBtn.textContent = "Copy"), 1500);
+              }
+            })
+            .catch(() => {
+              copyBtn.textContent = "Failed";
+              setTimeout(() => (copyBtn.textContent = "Copy"), 1500);
+            });
+        } catch (err) {
+          copyBtn.textContent = "Failed";
+          setTimeout(() => (copyBtn.textContent = "Copy"), 1500);
+        }
+      });
+
+      container.appendChild(copyBtn);
+    }
 
     previewToast.appendChild(container);
 
@@ -68,6 +106,9 @@ function showToast(message, type, options = {}) {
     previewToast.style.boxShadow = "0 4px 6px -1px rgba(0, 0, 0, 0.1)";
     previewToast.style.backdropFilter = "blur(8px)";
     previewToast.style.border = "1px solid rgba(255, 255, 255, 0.15)";
+
+    // Allow interactions on the preview toast (override root pointer-events:none)
+    previewToast.style.pointerEvents = "auto";
 
     rootContainer.appendChild(previewToast);
     // Force reflow

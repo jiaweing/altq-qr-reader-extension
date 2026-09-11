@@ -125,6 +125,10 @@
   border: 1px solid rgba(0, 0, 0, 0.1);
   background-color: var(--altq-toast-bg);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+
+  /* Allow interactions (overrides .altq-root pointer-events:none)
+     so users can select and copy decoded text and click copy button */
+  pointer-events: auto;
 }
 
 .qr-toast.show {
@@ -148,6 +152,13 @@
   font-family: "Inter", system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+
+  /* Make decoded text selectable and wrap nicely */
+  user-select: text;
+  pointer-events: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  text-align: center;
 }
 
 .qr-overlay {
@@ -197,4 +208,29 @@
 
 .qr-overlay:hover::before {
   opacity: 1;
+}
+
+/* Copy button for preview */
+.qr-copy-btn {
+  margin-top: 8px;
+  pointer-events: auto;
+  background: var(--altq-primary);
+  color: white;
+  border: none;
+  padding: 8px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 500;
+  box-shadow: var(--altq-shadow);
+}
+
+.qr-copy-btn:active {
+  transform: translateY(1px);
+}
+
+/* Slightly different layout for preview toasts */
+.qr-toast.preview {
+  width: auto;
+  max-width: 360px;
+  right: 24px;
 }
