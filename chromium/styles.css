@@ -1,19 +1,3 @@
-@font-face {
-  font-family: "Inter";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("fonts/Inter-Regular.woff2") format("woff2");
-}
-
-@font-face {
-  font-family: "Inter";
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url("fonts/Inter-Medium.woff2") format("woff2");
-}
-
 .altq-root {
   position: fixed;
   top: 0;
@@ -144,10 +128,83 @@
   color: white;
 }
 
+/* The result toast takes clicks so its text can be selected and copied */
+.qr-toast.preview {
+  background-color: rgba(24, 24, 27, 0.88);
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.qr-toast.preview.error {
+  background-color: var(--altq-toast-error-bg);
+}
+
+.qr-toast.preview.show {
+  pointer-events: auto;
+}
+
+.qr-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 12px;
+  width: 100%;
+  max-height: 90vh;
+  box-sizing: border-box;
+}
+
 .qr-text-content {
   font-family: "Inter", system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  text-align: center;
+  width: 100%;
+  max-height: 30vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.4) transparent;
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
+}
+
+.qr-text-content::selection {
+  background: rgba(99, 102, 241, 0.6);
+  color: white;
+}
+
+.qr-actions {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+
+.qr-button {
+  flex: 1;
+  font-family: "Inter", system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--altq-primary);
+  color: white;
+  cursor: pointer;
+}
+
+.qr-button:hover {
+  background: var(--altq-primary-hover);
+}
+
+.qr-button.secondary {
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.qr-button.secondary:hover {
+  background: rgba(255, 255, 255, 0.15);
 }
 
 .qr-overlay {

@@ -1,3 +1,6 @@
+// Firefox exposes the promise based `browser` namespace, Chromium uses `chrome`.
+const ext = typeof browser !== "undefined" ? browser : chrome;
+
 // State variables
 let selection = null;
 let overlay = null;
@@ -6,89 +9,179 @@ let startY = 0;
 let isSelecting = false;
 let selectionModeActive = false;
 
-// Create root container for all UI elements
+// All UI lives in a shadow root on a custom element, so page CSS
+// (for example `div { background: #000 }`) cannot reach it.
+const host = document.createElement("altq-root");
+host.setAttribute(
+  "style",
+  [
+    "all: initial !important",
+    "display: block !important",
+    "position: fixed !important",
+    "top: 0 !important",
+    "left: 0 !important",
+    "width: 0 !important",
+    "height: 0 !important",
+    "margin: 0 !important",
+    "padding: 0 !important",
+    "border: 0 !important",
+    "background: transparent !important",
+    "pointer-events: none !important",
+    "z-index: 2147483647 !important",
+  ].join(";")
+);
+const uiRoot = host.attachShadow ? host.attachShadow({ mode: "open" }) : host;
+
+const stylesheet = document.createElement("link");
+stylesheet.rel = "stylesheet";
+stylesheet.href = ext.runtime.getURL("styles.css");
+uiRoot.appendChild(stylesheet);
+
+// Root container for all UI elements
 const rootContainer = document.createElement("div");
 rootContainer.className = "altq-root";
-document.body.appendChild(rootContainer);
+uiRoot.appendChild(rootContainer);
 
-// Create overlay element
-function createOverlay() {
-  overlay = document.createElement("div");
-  overlay.className = "qr-overlay";
-  rootContainer.appendChild(overlay);
-}
-
-// Remove overlay element
-function removeOverlay() {
-  if (overlay) {
-    overlay.remove();
-    overlay = null;
+function mountHost() {
+  if (!host.isConnected) {
+    (document.body || document.documentElement).appendChild(host);
   }
 }
+mountHost();
 
 // Create toast element for notifications
 const toast = document.createElement("div");
 toast.className = "qr-toast";
 rootContainer.appendChild(toast);
 
+// Copy text from the content script. The service worker in Chromium has no
+// clipboard, so this is done here and the background page is the last resort.
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (err) {
+    console.debug("navigator.clipboard failed, trying execCommand:", err);
+  }
+
+  const active = document.activeElement;
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.setAttribute(
+    "style",
+    "position:fixed!important;top:0!important;left:0!important;opacity:0!important;pointer-events:none!important;"
+  );
+  document.documentElement.appendChild(textarea);
+  textarea.select();
+  let copied = false;
+  try {
+    copied = document.execCommand("copy");
+  } catch (err) {
+    console.debug("execCommand copy failed:", err);
+  }
+  textarea.remove();
+  if (active && typeof active.focus === "function") active.focus();
+  if (copied) return true;
+
+  try {
+    const response = await ext.runtime.sendMessage({
+      action: "copyToClipboard",
+      text,
+    });
+    return Boolean(response?.success);
+  } catch (err) {
+    console.error("Clipboard operation failed:", err);
+    return false;
+  }
+}
+
 function showToast(message, type, options = {}) {
   if (options.preview) {
     // Remove any existing preview toasts only
-    const existingPreviews = document.querySelectorAll(".qr-toast.preview");
-    existingPreviews.forEach((t) => t.remove());
+    rootContainer
+      .querySelectorAll(".qr-toast.preview")
+      .forEach((t) => t.remove());
 
     const previewToast = document.createElement("div");
     previewToast.className = `qr-toast preview ${type}`;
 
     // Create preview container with vertical flex layout
     const container = document.createElement("div");
-    container.style.display = "flex";
-    container.style.flexDirection = "column";
-    container.style.alignItems = "center";
-    container.style.gap = "16px";
-    container.style.padding = "12px";
-    container.style.width = "100%";
-    container.style.maxHeight = "90vh";
+    container.className = "qr-preview";
 
     // Add the preview canvas
     const { canvas, code } = options.preview;
     container.appendChild(canvas);
 
-    // Add the QR code data
+    // Add the QR code data. It stays selectable so it can be copied by hand.
     const textContent = document.createElement("div");
     textContent.className = "qr-text-content";
-    textContent.style.textAlign = "center";
-    textContent.style.width = "100%";
     textContent.textContent = code ? `${code}` : message;
     container.appendChild(textContent);
 
+    let copyButton = null;
+    const actions = document.createElement("div");
+    actions.className = "qr-actions";
+    if (code) {
+      copyButton = document.createElement("button");
+      copyButton.type = "button";
+      copyButton.className = "qr-button";
+      copyButton.textContent = "Copy";
+      copyButton.addEventListener("click", async () => {
+        const copied = await copyText(code);
+        copyButton.textContent = copied ? "Copied" : "Copy failed";
+      });
+      actions.appendChild(copyButton);
+    }
+    const closeButton = document.createElement("button");
+    closeButton.type = "button";
+    closeButton.className = "qr-button secondary";
+    closeButton.textContent = "Close";
+    actions.appendChild(closeButton);
+    container.appendChild(actions);
+
     previewToast.appendChild(container);
 
-    // Preview toast styles
-    previewToast.style.boxShadow = "0 4px 6px -1px rgba(0, 0, 0, 0.1)";
-    previewToast.style.backdropFilter = "blur(8px)";
-    previewToast.style.border = "1px solid rgba(255, 255, 255, 0.15)";
+    // Keep page handlers from reacting to clicks and selection in the toast.
+    ["mousedown", "mouseup", "click", "pointerdown", "pointerup"].forEach(
+      (name) => previewToast.addEventListener(name, (e) => e.stopPropagation())
+    );
 
     rootContainer.appendChild(previewToast);
     // Force reflow
     previewToast.offsetHeight;
     previewToast.classList.add("show");
 
-    setTimeout(() => {
+    // Hide after a while, but never while the pointer is over the toast.
+    let hideTimer = null;
+    const hide = () => {
+      clearTimeout(hideTimer);
       previewToast.classList.remove("show");
       setTimeout(() => previewToast.remove(), 300);
-    }, 5000);
-  } else {
-    // Use global toast for simple messages
-    toast.textContent = message;
-    toast.className = `qr-toast ${type}`;
-    // Force reflow
-    toast.offsetHeight;
-    toast.classList.add("show");
-    setTimeout(() => {
-      toast.classList.remove("show");
-    }, 3000);
+    };
+    const scheduleHide = () => {
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(hide, 8000);
+    };
+    previewToast.addEventListener("mouseenter", () => clearTimeout(hideTimer));
+    previewToast.addEventListener("mouseleave", scheduleHide);
+    closeButton.addEventListener("click", hide);
+    scheduleHide();
+
+    return { copyButton };
   }
+
+  // Use global toast for simple messages
+  toast.textContent = message;
+  toast.className = `qr-toast ${type}`;
+  // Force reflow
+  toast.offsetHeight;
+  toast.classList.add("show");
+  setTimeout(() => {
+    toast.classList.remove("show");
+  }, 3000);
+  return {};
 }
 
 function createSelection(x, y) {
@@ -127,7 +220,7 @@ function captureArea(dimensions) {
   };
 
   try {
-    browser.runtime
+    ext.runtime
       .sendMessage({
         action: "captureVisibleTab",
         area: captureRect,
@@ -266,27 +359,22 @@ function captureArea(dimensions) {
           }
 
           // Show preview toast
-          showToast("No QR code found", code ? "" : "error", {
-            preview: {
-              canvas: previewCanvas,
-              code: code?.data,
-            },
-          });
+          const { copyButton } = showToast(
+            "No QR code found",
+            code ? "" : "error",
+            {
+              preview: {
+                canvas: previewCanvas,
+                code: code?.data,
+              },
+            }
+          );
 
           if (code) {
             console.log("QR code found:", code.data);
-            browser.runtime
-              .sendMessage({
-                action: "copyToClipboard",
-                text: code.data,
-              })
-              .then((response) => {
-                console.log("Clipboard response:", response);
-              })
-              .catch((err) => {
-                console.error("Clipboard operation failed:", err);
-                showToast("Failed to copy QR code", "error");
-              });
+            copyText(code.data).then((copied) => {
+              if (copyButton) copyButton.textContent = copied ? "Copied" : "Copy";
+            });
           }
         };
         img.src = imageData;
@@ -301,21 +389,17 @@ function captureArea(dimensions) {
   }
 }
 
-// Listen for keyboard shortcut command
-browser.runtime.onMessage.addListener((request) => {
+// Listen for keyboard shortcut command and toolbar clicks
+ext.runtime.onMessage.addListener((request) => {
   if (request.command === "activate-qr-select") {
+    // A second activation while one is running must not stack another
+    // overlay on top: the first one could then never be removed.
+    if (selectionModeActive || overlay) return;
+    mountHost();
     selectionModeActive = true;
     createOverlay();
   }
 });
-
-// Event listeners
-function getScrollOffset() {
-  return {
-    x: window.pageXOffset || document.documentElement.scrollLeft,
-    y: window.pageYOffset || document.documentElement.scrollTop,
-  };
-}
 
 function handleMouseDown(e) {
   if (!selectionModeActive) return;
@@ -333,7 +417,6 @@ function handleMouseMove(e) {
   }
 }
 
-// Add event listeners to overlay instead of document
 function handleMouseUp() {
   if (selectionModeActive && isSelecting && selection) {
     isSelecting = false;
@@ -341,8 +424,6 @@ function handleMouseUp() {
 
     // Get dimensions for capture in viewport coordinates
     const rect = selection.getBoundingClientRect();
-
-    // Store exact coordinates before cleanup (already in viewport space)
     const dimensions = {
       rect: {
         left: Math.round(rect.left),
@@ -350,69 +431,53 @@ function handleMouseUp() {
         width: Math.round(rect.width),
         height: Math.round(rect.height),
       },
-      // No scroll offset needed since we're using viewport coordinates
-      scroll: { x: 0, y: 0 },
     };
 
     // Small delay to ensure stable rendering before capture
     setTimeout(() => {
-      // Remove overlay before capturing to ensure it's not in the screenshot
+      // Remove overlay and selection so they are not in the screenshot
       removeOverlay();
+      removeSelection();
 
-      // Clean up selection
-      selection.remove();
-      selection = null;
-
-      // Start capture after cleanup
       captureArea(dimensions);
     }, 50);
   }
 }
 
-function setupEventListeners() {
-  if (overlay) {
-    overlay.addEventListener("mousedown", handleMouseDown);
-    overlay.addEventListener("mousemove", handleMouseMove);
-    overlay.addEventListener("mouseup", handleMouseUp);
-  }
-}
-
-// Remove event listeners when cleaning up
-function removeEventListeners() {
-  if (overlay) {
-    overlay.removeEventListener("mousedown", handleMouseDown);
-    overlay.removeEventListener("mousemove", handleMouseMove);
-    overlay.removeEventListener("mouseup", handleMouseUp);
-  }
-}
-
-// Update createOverlay to setup event listeners
 function createOverlay() {
   overlay = document.createElement("div");
   overlay.className = "qr-overlay";
+  overlay.addEventListener("mousedown", handleMouseDown);
+  overlay.addEventListener("mousemove", handleMouseMove);
+  overlay.addEventListener("mouseup", handleMouseUp);
   rootContainer.appendChild(overlay);
-  setupEventListeners();
 }
 
-// Update removeOverlay to cleanup event listeners
 function removeOverlay() {
-  if (overlay) {
-    removeEventListeners();
-    overlay.remove();
-    overlay = null;
+  // Remove every overlay, in case one was ever left behind
+  rootContainer.querySelectorAll(".qr-overlay").forEach((el) => el.remove());
+  overlay = null;
+}
+
+function removeSelection() {
+  if (selection) {
+    selection.remove();
+    selection = null;
   }
 }
 
-// Disable selection mode on escape key
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && selectionModeActive) {
-    selectionModeActive = false;
-    removeOverlay();
-    if (selection) {
-      selection.remove();
-      selection = null;
+// Disable selection mode on escape key. Capture phase, so page handlers
+// that stop the event cannot block it.
+document.addEventListener(
+  "keydown",
+  (e) => {
+    if (e.key === "Escape" && (selectionModeActive || overlay)) {
+      selectionModeActive = false;
+      isSelecting = false;
+      removeOverlay();
+      removeSelection();
+      showToast("Exited Selection", "error");
     }
-    isSelecting = false;
-    showToast("Exited Selection", "error");
-  }
-});
+  },
+  true
+);

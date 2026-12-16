@@ -28,6 +28,12 @@ chrome.action.onClicked.addListener(activateQRSelect);
 // Handle clipboard operations and screenshots
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === "copyToClipboard") {
+    // A service worker has no clipboard. The content script copies first and
+    // only falls back to this, so answer instead of throwing.
+    if (!navigator.clipboard) {
+      sendResponse({ success: false, error: "No clipboard in the service worker" });
+      return false;
+    }
     navigator.clipboard
       .writeText(request.text)
       .then(() => sendResponse({ success: true }))
